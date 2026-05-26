@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?><sqlb_project><db path="courier.db" readonly="0" foreign_keys="1" case_sensitive_like="0" temp_store="0" wal_autocheckpoint="1000" synchronous="2"/><attached/><window><main_tabs open="structure browser pragmas query" current="3"/></window><tab_structure><column_width id="0" width="300"/><column_width id="1" width="0"/><column_width id="2" width="100"/><column_width id="3" width="1577"/><column_width id="4" width="0"/><expanded_item id="0" parent="1"/><expanded_item id="1" parent="1"/><expanded_item id="2" parent="1"/><expanded_item id="3" parent="1"/></tab_structure><tab_browse><table title="customer_courier_chat_messages" custom_title="0" dock_id="1" table="4,30:maincustomer_courier_chat_messages"/><dock_state state="000000ff00000000fd00000001000000020000043b000002befc0100000001fb000000160064006f0063006b00420072006f007700730065003101000000000000043b0000011f00ffffff000002910000000000000004000000040000000800000008fc00000000"/><default_encoding codec=""/><browse_table_settings><table schema="main" name="Orders" show_row_id="0" encoding="" plot_x_axis="" unlock_view_pk="_rowid_" freeze_columns="0"><sort/><column_widths><column index="1" value="55"/><column index="2" value="62"/></column_widths><filter_values/><conditional_formats/><row_id_formats/><display_formats/><hidden_columns/><plot_y_axes/><global_filter/></table><table schema="main" name="customer_courier_chat_messages" show_row_id="0" encoding="" plot_x_axis="" unlock_view_pk="_rowid_" freeze_columns="0"><sort><column index="8" mode="0"/></sort><column_widths><column index="1" value="132"/><column index="2" value="77"/><column index="3" value="52"/><column index="4" value="37"/><column index="5" value="155"/><column index="6" value="55"/><column index="7" value="132"/><column index="8" value="65"/><column index="9" value="156"/></column_widths><filter_values/><conditional_formats/><row_id_formats/><display_formats/><hidden_columns/><plot_y_axes/><global_filter/></table></browse_table_settings></tab_browse><tab_sql><sql name="SQL 1*">WITH first_messages AS
+(
+SELECT order_id,
+		from_id,
+		to_id,
+(JULIANDAY(message_sent_time)) * 86400 AS first_message
+FROM
+
+(SELECT order_id,
+		from_id,
+		to_id,
+		message_sent_time,
+	ROW_NUMBER() OVER (PARTITION BY order_id ORDER BY message_sent_time ASC) AS rnk
+
+FROM customer_courier_chat_messages )
+WHERE rnk = 1),
+reply AS (SELECT order_id,
+		from_id,
+		to_id,
+(JULIANDAY(message_sent_time)) * 86400 AS second_message
+FROM
+
+(SELECT order_id,
+		from_id,
+		to_id,
+		message_sent_time,
+	ROW_NUMBER() OVER (PARTITION BY order_id ORDER BY message_sent_time ASC) AS rnk_rep
+
+FROM customer_courier_chat_messages )
+WHERE rnk_rep != 1)
+
+
+
+SELECT order_id ,
+	ROUND(second_message - first_message,1) AS first_response_delay_seconds
+	FROM
+(SELECT f.*,
+	r.second_message,
+	ROW_NUMBER() OVER(PARTITION BY r.order_id ORDER BY second_message ASC) AS rnk
+FROM 
+first_messages f LEFT JOIN reply r 
+ON f.order_id = r.order_id
+AND f.from_id != r.from_id)
+WHERE rnk = 1
+</sql><sql name="SQL 2*">SELECT 
+    order_id,
+    ROUND(
+        (JULIANDAY(first_response_time) - JULIANDAY(first_message_time)) * 86400
+    ) AS first_response_delay_seconds
+FROM (
+    SELECT 
+        m.order_id,
+        MIN(m.message_sent_time) AS first_message_time,
+        MIN(CASE 
+            WHEN sender_app_type NOT LIKE (
+                SELECT 
+                    CASE WHEN sender_app_type LIKE 'Customer%' 
+                         THEN 'Customer%' 
+                         ELSE 'Courier%' 
+                    END
+                FROM customer_courier_chat_messages
+                WHERE order_id = m.order_id
+                ORDER BY message_sent_time ASC
+                LIMIT 1
+            ) THEN message_sent_time 
+        END) AS first_response_time
+    FROM customer_courier_chat_messages m
+    GROUP BY m.order_id
+) sub
+ORDER BY order_id ASC;</sql><current_tab id="0"/></tab_sql></sqlb_project>
